@@ -54,6 +54,7 @@ type Task struct {
 	Command    string   `yaml:"command" json:"command"`
 	Timeout    Duration `yaml:"timeout,omitempty" json:"timeout,omitempty"`
 	DieOnError *bool    `yaml:"die-on-error,omitempty" json:"die-on-error,omitempty"`
+	dir        string
 }
 
 // Entry references one task or wave. Needs are IDs of sibling entries.
@@ -93,9 +94,19 @@ type RemoteResolver interface {
 	ResolveRemote(context.Context, string) (RemoteLocation, error)
 }
 
-// RemoteFetcher retrieves an inventory folder from an immutable location.
+// RemoteFile contains one regular file from a remote inventory folder.
+type RemoteFile struct {
+	Content    []byte
+	Executable bool
+}
+
+// RemoteFolder maps slash-separated relative paths to regular files. It must
+// include mom.inventory.yml at its root.
+type RemoteFolder map[string]RemoteFile
+
+// RemoteFetcher retrieves an entire inventory folder from an immutable location.
 type RemoteFetcher interface {
-	FetchRemote(context.Context, RemoteLocation) ([]byte, error)
+	FetchRemote(context.Context, RemoteLocation) (RemoteFolder, error)
 }
 
 // RemoteProvider combines the two small forge-neutral provider boundaries.
@@ -163,6 +174,9 @@ func runCommand(ctx context.Context, dir string, task Task, settings Settings) T
 
 	result := TaskResult{Task: task.ID, Command: task.Command, StartedAt: time.Now()}
 	command := exec.CommandContext(runCtx, "sh", "-c", task.Command)
+	if task.dir != "" {
+		dir = task.dir
+	}
 	command.Dir = dir
 	configureProcess(command)
 	var stdout, stderr bytes.Buffer

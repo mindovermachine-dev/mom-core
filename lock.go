@@ -2,8 +2,6 @@ package mom
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -62,18 +60,20 @@ func RefreshLock(ctx context.Context, options Options) error {
 			if err := validateLocation(location); err != nil {
 				return fmt.Errorf("resolve remote import %q: %w", item.reference, err)
 			}
-			content, err := options.Provider.FetchRemote(ctx, location)
+			folder, err := options.Provider.FetchRemote(ctx, location)
 			if err != nil {
 				return fmt.Errorf("fetch remote import %q at %s: %w", item.reference, location.Revision, err)
 			}
-			remoteTasks, err := parseImportedContent(content, item.reference)
+			remoteTasks, err := parseRemoteFolder(folder, item.reference)
 			if err != nil {
 				return err
 			}
-			if err := writeCache(projectDir, location, content); err != nil {
+			dir, err := writeCache(projectDir, location, folder)
+			if err != nil {
 				return fmt.Errorf("cache remote import %q: %w", item.reference, err)
 			}
 			for _, task := range remoteTasks {
+				task.dir = dir
 				replaceTask(tasks, task)
 			}
 			lock.Imports = append(lock.Imports, LockEntry{Requested: item.reference, Location: location})
@@ -158,7 +158,7 @@ func loadProject(ctx context.Context, options Options, fetchMissing bool) (*Proj
 		if strings.HasPrefix(item.reference, "@@") {
 			entry := lock.Imports[remoteIndex]
 			remoteIndex++
-			content, err := readCache(projectDir, entry.Location)
+			content, taskDir, err := readCache(projectDir, entry.Location)
 			if errors.Is(err, os.ErrNotExist) {
 				if !fetchMissing {
 					return nil, Lock{}, nil, fmt.Errorf("cache entry for %q is missing", item.reference)
@@ -166,16 +166,19 @@ func loadProject(ctx context.Context, options Options, fetchMissing bool) (*Proj
 				if options.Provider == nil {
 					return nil, Lock{}, nil, fmt.Errorf("cache entry for %q is missing and no remote provider is configured", item.reference)
 				}
-				content, err = options.Provider.FetchRemote(ctx, entry.Location)
+				folder, fetchErr := options.Provider.FetchRemote(ctx, entry.Location)
+				err = fetchErr
 				if err != nil {
 					return nil, Lock{}, nil, fmt.Errorf("fetch locked import %q at %s: %w", item.reference, entry.Location.Revision, err)
 				}
-				if _, err := parseImportedContent(content, item.reference); err != nil {
+				if _, err := parseRemoteFolder(folder, item.reference); err != nil {
 					return nil, Lock{}, nil, err
 				}
-				if err := writeCache(projectDir, entry.Location, content); err != nil {
+				taskDir, err = writeCache(projectDir, entry.Location, folder)
+				if err != nil {
 					return nil, Lock{}, nil, fmt.Errorf("cache locked import %q: %w", item.reference, err)
 				}
+				content = folder[inventoryFile].Content
 			} else if err != nil {
 				return nil, Lock{}, nil, fmt.Errorf("read cached import %q: %w", item.reference, err)
 			}
@@ -184,6 +187,7 @@ func loadProject(ctx context.Context, options Options, fetchMissing bool) (*Proj
 				return nil, Lock{}, nil, err
 			}
 			for _, task := range remoteTasks {
+				task.dir = taskDir
 				replaceTask(tasks, task)
 			}
 			continue
@@ -328,89 +332,6 @@ func writeLock(dir string, lock Lock) error {
 		return err
 	}
 	return atomicWrite(filepath.Join(dir, lockFile), data, 0o644)
-}
-
-func cachePath(dir string, location RemoteLocation) (string, error) {
-	if err := validateLocation(location); err != nil {
-		return "", err
-	}
-	key := sha256.Sum256([]byte(location.ProviderIdentity + "\x00" + location.InventoryIdentity + "\x00" + location.Revision))
-	path := filepath.Join(dir, cacheDir, "imports", hex.EncodeToString(key[:])+".yml")
-	relative, err := filepath.Rel(filepath.Join(dir, cacheDir), path)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", errors.New("unsafe cache path")
-	}
-	return path, nil
-}
-
-func readCache(dir string, location RemoteLocation) ([]byte, error) {
-	path, err := cachePath(dir, location)
-	if err != nil {
-		return nil, err
-	}
-	cacheRoot := filepath.Join(dir, cacheDir)
-	importsDir := filepath.Join(cacheRoot, "imports")
-	for _, directory := range []string{cacheRoot, importsDir} {
-		info, err := os.Lstat(directory)
-		if err != nil {
-			return nil, err
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf("cache path %q must be a real directory", directory)
-		}
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("cache entry %q is not a regular file", path)
-	}
-	return os.ReadFile(path)
-}
-
-func writeCache(dir string, location RemoteLocation, content []byte) error {
-	path, err := cachePath(dir, location)
-	if err != nil {
-		return err
-	}
-	if _, err := parseImportedContent(content, location.InventoryIdentity); err != nil {
-		return err
-	}
-	_, err = ensureCacheDir(filepath.Join(dir, cacheDir))
-	if err != nil {
-		return err
-	}
-	importsDir := filepath.Join(dir, cacheDir, "imports")
-	info, err := os.Lstat(importsDir)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := os.Mkdir(importsDir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		info, err = os.Lstat(importsDir)
-	}
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("cache imports path %q must be a real directory", importsDir)
-	}
-	if previousInfo, err := os.Lstat(path); err == nil {
-		if !previousInfo.Mode().IsRegular() {
-			return fmt.Errorf("cache entry %q is not a regular file", path)
-		}
-		previous, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if string(previous) != string(content) {
-			return fmt.Errorf("cache identity collision at %s", path)
-		}
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return atomicWrite(path, content, 0o644)
 }
 
 func ensureCacheDir(path string) (bool, error) {

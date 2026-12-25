@@ -12,7 +12,7 @@ type entryOutcome struct {
 	die    bool
 }
 
-// RunTask executes one task independently in the project's working directory.
+// RunTask executes one task independently in its inventory's working directory.
 func RunTask(ctx context.Context, project *Project, taskID string) ExecutionResult {
 	if project == nil {
 		return ExecutionResult{Failures: []error{errors.New("project is nil")}}

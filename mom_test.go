@@ -13,6 +13,7 @@ import (
 type fakeProvider struct {
 	locations map[string]RemoteLocation
 	content   map[string][]byte
+	folders   map[string]RemoteFolder
 	resolves  int
 	fetches   int
 }
@@ -26,13 +27,16 @@ func (p *fakeProvider) ResolveRemote(_ context.Context, reference string) (Remot
 	return location, nil
 }
 
-func (p *fakeProvider) FetchRemote(_ context.Context, location RemoteLocation) ([]byte, error) {
+func (p *fakeProvider) FetchRemote(_ context.Context, location RemoteLocation) (RemoteFolder, error) {
 	p.fetches++
+	if folder, ok := p.folders[location.Revision]; ok {
+		return folder, nil
+	}
 	content, ok := p.content[location.Revision]
 	if !ok {
 		return nil, errors.New("unknown revision")
 	}
-	return content, nil
+	return RemoteFolder{inventoryFile: {Content: content}}, nil
 }
 
 func writeProject(t *testing.T, files map[string]string) string {
@@ -152,7 +156,7 @@ func TestRemoteRefreshSyncAndOfflineCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(cache); err != nil {
+	if err := os.Remove(filepath.Join(cache, "content", inventoryFile)); err != nil {
 		t.Fatal(err)
 	}
 	if err := Sync(context.Background(), options); err != nil {
@@ -171,6 +175,153 @@ func TestRemoteRefreshSyncAndOfflineCache(t *testing.T) {
 	gitignore, err := os.ReadFile(filepath.Join(dir, cacheDir, ".gitignore"))
 	if err != nil || string(gitignore) != "*\n" {
 		t.Fatalf("cache .gitignore = %q, err=%v", gitignore, err)
+	}
+}
+
+func TestRemoteFolderRunsOfflineAndSyncRepairsMissingFiles(t *testing.T) {
+	location := RemoteLocation{ProviderIdentity: "forge", InventoryIdentity: "jobs", Folder: "jobs", Revision: "revision"}
+	folder := RemoteFolder{
+		inventoryFile:      {Content: []byte("inventory:\n  - id: remote\n    command: ./scripts/run\n")},
+		"scripts/run":      {Content: []byte("#!/bin/sh\ncat data/message\n"), Executable: true},
+		"data/message":     {Content: []byte("from remote folder")},
+		"data/another.txt": {Content: []byte("another file")},
+	}
+	provider := &fakeProvider{
+		locations: map[string]RemoteLocation{"@@forge/jobs": location},
+		folders:   map[string]RemoteFolder{"revision": folder},
+	}
+	files := projectFiles("inventory:\n  - \"@@forge/jobs\"\n  - id: local\n    command: cat local.txt\n")
+	files[configFile] = "waves:\n  - id: check\n    entries:\n      - id: remote\n"
+	dir := writeProject(t, files)
+	if err := os.WriteFile(filepath.Join(dir, "local.txt"), []byte("from project"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	options := Options{ProjectDir: dir, Provider: provider}
+	if err := RefreshLock(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	lockBefore, err := os.ReadFile(filepath.Join(dir, lockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := LoadProject(context.Background(), Options{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, expected := range map[string]string{"remote": "from remote folder", "local": "from project"} {
+		result := RunTask(context.Background(), project, id)
+		if result.Failed() || len(result.Tasks) != 1 || result.Tasks[0].Stdout != expected {
+			t.Fatalf("task %q: %#v", id, result)
+		}
+		wave := RunWaves(context.Background(), project, "check")
+		if wave.Failed() || len(wave.Tasks) != 1 || wave.Tasks[0].Stdout != "from remote folder" {
+			t.Fatalf("remote wave: %#v", wave)
+		}
+	}
+	cache, err := cachePath(dir, location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(cache, "content", "data", "message")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Sync(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	lockAfter, err := os.ReadFile(filepath.Join(dir, lockFile))
+	if err != nil || string(lockBefore) != string(lockAfter) {
+		t.Fatalf("sync changed the lock: %v", err)
+	}
+	if provider.resolves != 1 || provider.fetches != 2 {
+		t.Fatalf("resolve/fetch calls = %d/%d, want 1/2", provider.resolves, provider.fetches)
+	}
+	project, err = LoadProject(context.Background(), Options{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := RunTask(context.Background(), project, "remote")
+	if result.Failed() || result.Tasks[0].Stdout != "from remote folder" {
+		t.Fatalf("repaired offline task: %#v", result)
+	}
+}
+
+func TestProjectTaskOverrideUsesProjectDirectory(t *testing.T) {
+	provider := &fakeProvider{
+		locations: map[string]RemoteLocation{
+			"@@forge/jobs": {ProviderIdentity: "forge", InventoryIdentity: "jobs", Revision: "revision"},
+		},
+		content: map[string][]byte{"revision": []byte("inventory:\n  - id: overridden\n    command: echo remote\n")},
+	}
+	files := projectFiles("inventory:\n  - \"@@forge/jobs\"\n  - id: overridden\n    command: cat project-file\n")
+	files["project-file"] = "project"
+	dir := writeProject(t, files)
+	if err := RefreshLock(context.Background(), Options{ProjectDir: dir, Provider: provider}); err != nil {
+		t.Fatal(err)
+	}
+	project, err := LoadProject(context.Background(), Options{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := RunTask(context.Background(), project, "overridden")
+	if result.Failed() || len(result.Tasks) != 1 || result.Tasks[0].Stdout != "project" {
+		t.Fatalf("overriding project task: %#v", result)
+	}
+}
+
+func TestRemoteCacheRejectsModifiedAndSymlinkedFiles(t *testing.T) {
+	location := RemoteLocation{ProviderIdentity: "forge", InventoryIdentity: "jobs", Revision: "revision"}
+	folder := RemoteFolder{inventoryFile: {Content: []byte("inventory: []\n")}, "dir/file": {Content: []byte("original")}}
+	for _, change := range []string{"modified", "symlink"} {
+		t.Run(change, func(t *testing.T) {
+			dir := writeProject(t, projectFiles("inventory: []\n"))
+			contentDir, err := writeCache(dir, location, folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(contentDir, "dir", "file")
+			if change == "modified" {
+				err = os.WriteFile(file, []byte("changed"), 0o644)
+			} else {
+				if err = os.Remove(file); err == nil {
+					err = os.Symlink(filepath.Join(dir, inventoryFile), file)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := readCache(dir, location); err == nil {
+				t.Fatal("expected changed cache to fail validation")
+			}
+		})
+	}
+}
+
+func TestRemoteFolderRejectsUnsafePathsAndCacheCollisions(t *testing.T) {
+	location := RemoteLocation{ProviderIdentity: "forge", InventoryIdentity: "jobs", Revision: "revision"}
+	for _, name := range []string{"../outside", "/absolute", "a/../outside", `dir\file`, "scripts/run/child"} {
+		t.Run(name, func(t *testing.T) {
+			folder := RemoteFolder{
+				inventoryFile: {Content: []byte("inventory: []\n")},
+				"scripts/run": {Content: []byte("file")},
+				name:          {Content: []byte("unsafe")},
+			}
+			dir := writeProject(t, projectFiles("inventory: []\n"))
+			if _, err := writeCache(dir, location, folder); err == nil {
+				t.Fatal("expected unsafe path to be rejected")
+			}
+			if _, err := os.Stat(filepath.Join(dir, cacheDir)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unsafe folder left a cache entry: %v", err)
+			}
+		})
+	}
+	dir := writeProject(t, projectFiles("inventory: []\n"))
+	folder := RemoteFolder{inventoryFile: {Content: []byte("inventory: []\n")}, "file": {Content: []byte("first")}}
+	if _, err := writeCache(dir, location, folder); err != nil {
+		t.Fatal(err)
+	}
+	folder["file"] = RemoteFile{Content: []byte("different")}
+	if _, err := writeCache(dir, location, folder); err == nil {
+		t.Fatal("expected same-revision content collision")
 	}
 }
 

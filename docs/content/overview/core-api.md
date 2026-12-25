@@ -69,13 +69,17 @@ An extension implements `mom.RemoteProvider`, which combines the small
 ```go
 type RemoteProvider interface {
     ResolveRemote(context.Context, string) (mom.RemoteLocation, error)
-    FetchRemote(context.Context, mom.RemoteLocation) ([]byte, error)
+    FetchRemote(context.Context, mom.RemoteLocation) (mom.RemoteFolder, error)
 }
 ```
 
 The resolver returns provider and inventory identities, a selected relative
-folder, and an immutable revision. The fetcher receives that exact location.
-These types are forge-neutral; reference syntax is owned by the extension.
+folder, and an immutable revision. The fetcher receives that exact location
+and returns the folder's regular files as slash-separated relative paths. Each
+`mom.RemoteFile` contains its bytes and whether it is executable; the folder
+must include `mom.inventory.yml` at its root. Unsafe paths and file/directory
+collisions are rejected. These types are forge-neutral; reference syntax is
+owned by the extension.
 
 The core operations accept `mom.Options{ProjectDir, Provider}`:
 
@@ -99,9 +103,12 @@ allowed failure does not turn the overall result into success.
 Projects with remote references require `mom.inventory.lock`. Each entry
 records the requested reference and its provider identity, inventory identity,
 selected folder, and immutable revision. Refresh leaves an existing lock
-untouched unless every remote import validates. Content is stored by identity
-and revision in `.mom.cache/`. On first creation, the cache contains a
-`.gitignore` with `*`; an existing cache directory is not modified.
+untouched unless every remote import validates. Complete inventory folders are
+stored by identity and revision in `.mom.cache/`. Sync can restore missing
+files from the locked revision. Single-file caches from earlier versions are
+not reused; run sync or refresh with a folder-capable provider to populate the
+new cache. On first creation, the cache contains a `.gitignore` with `*`; an
+existing cache directory is not modified.
 
 Local-only projects do not require a lock, cache, provider, or network access.
 The lock pins the selected version; cache reuse does not contact the resolver.
@@ -147,8 +154,11 @@ depends on this core issue being delivered and a core version being published.
 ## Trust boundaries
 
 Loading, validating, refreshing, and syncing never execute task commands.
-Running a task executes its configured command using `sh -c` in the project
-directory, so project configuration and imported inventory are trusted code.
+Running a task executes its configured command using `sh -c`. Project and
+local-import tasks run in the project directory; remote-import tasks run in
+their cached inventory folder, where relative paths can access its files.
+Commands can modify that folder, so later loads report changed cached files.
+Project configuration and imported inventory are trusted code.
 Local imports can name absolute paths and are not restricted to the project
 directory. Remote providers are responsible for authenticating and retrieving
 the exact immutable location supplied by the core.
