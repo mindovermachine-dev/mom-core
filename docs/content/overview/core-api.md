@@ -142,10 +142,12 @@ For the complete repository checks, run `bash scripts/bootstrap.sh` in a
 prepared environment and then `gh insitu run trunk-worthy`. Bootstrap uses the
 GitHub CLI; the InSitu wave also runs Go formatting, vet, build, coverage tests,
 spell checking, Markdown checks, and the documentation build. CI and the
-dev-container use the same checked-in InSitu wave. Cloud sandboxes do not run
-the GitHub Actions setup step automatically, so bootstrap explicitly before
-checks. The dev container provides Go, Node.js, and GitHub CLI; documentation
-builds require Node.js 20 or newer (`npm ci && npm run build`).
+dev-container use the same checked-in InSitu wave. The ready workflow reports
+each check as a commit status before delivery to trunk; there is no separate Go
+workflow. Cloud sandboxes do not run the GitHub Actions setup step automatically,
+so bootstrap explicitly before checks. The dev container provides Go, Node.js,
+and GitHub CLI; documentation builds require Node.js 20 or newer
+(`npm ci && npm run build`).
 
 TakT work begins on the issue branch with `gh tt workon -i <issue>` and is
 saved with `gh tt wrapup`. Human maintainers run `gh tt deliver`; this project
