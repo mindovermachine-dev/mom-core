@@ -20,8 +20,8 @@ type cachedFile struct {
 }
 
 func validateRemoteFolder(folder RemoteFolder) error {
-	if _, ok := folder[inventoryFile]; !ok {
-		return fmt.Errorf("remote folder is missing %s", inventoryFile)
+	if remoteInventoryName(folder) == "" {
+		return fmt.Errorf("remote folder is missing %s or inventory.yml", inventoryFile)
 	}
 	for name := range folder {
 		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\\x00") || !filepath.IsLocal(filepath.FromSlash(name)) {
@@ -36,11 +36,21 @@ func validateRemoteFolder(folder RemoteFolder) error {
 	return nil
 }
 
+func remoteInventoryName(folder RemoteFolder) string {
+	if _, ok := folder[inventoryFile]; ok {
+		return inventoryFile
+	}
+	if _, ok := folder["inventory.yml"]; ok {
+		return "inventory.yml"
+	}
+	return ""
+}
+
 func parseRemoteFolder(folder RemoteFolder, reference string) ([]Task, error) {
 	if err := validateRemoteFolder(folder); err != nil {
 		return nil, fmt.Errorf("remote import %q: %w", reference, err)
 	}
-	return parseImportedContent(folder[inventoryFile].Content, reference)
+	return parseImportedContent(folder[remoteInventoryName(folder)].Content, reference)
 }
 
 func cachePath(dir string, location RemoteLocation) (string, error) {
@@ -111,6 +121,7 @@ func readCache(dir string, location RemoteLocation) ([]byte, string, error) {
 	if err := validateRemoteFolder(names); err != nil {
 		return nil, "", fmt.Errorf("invalid cache manifest: %w", err)
 	}
+	inventoryName := remoteInventoryName(names)
 	contentDir := filepath.Join(entry, "content")
 	var inventory []byte
 	for name, expected := range manifest {
@@ -130,7 +141,7 @@ func readCache(dir string, location RemoteLocation) ([]byte, string, error) {
 		if hex.EncodeToString(digest[:]) != expected.Digest || (mode&0o111 != 0) != expected.Executable {
 			return nil, "", fmt.Errorf("cache file %q differs from its manifest", name)
 		}
-		if name == inventoryFile {
+		if name == inventoryName {
 			inventory = content
 		}
 	}

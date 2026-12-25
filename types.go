@@ -101,7 +101,8 @@ type RemoteFile struct {
 }
 
 // RemoteFolder maps slash-separated relative paths to regular files. It must
-// include mom.inventory.yml at its root.
+// include mom.inventory.yml or inventory.yml at its root. If both are present,
+// mom.inventory.yml takes precedence.
 type RemoteFolder map[string]RemoteFile
 
 // RemoteFetcher retrieves an entire inventory folder from an immutable location.

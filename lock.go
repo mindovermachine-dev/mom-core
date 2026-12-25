@@ -178,7 +178,7 @@ func loadProject(ctx context.Context, options Options, fetchMissing bool) (*Proj
 				if err != nil {
 					return nil, Lock{}, nil, fmt.Errorf("cache locked import %q: %w", item.reference, err)
 				}
-				content = folder[inventoryFile].Content
+				content = folder[remoteInventoryName(folder)].Content
 			} else if err != nil {
 				return nil, Lock{}, nil, fmt.Errorf("read cached import %q: %w", item.reference, err)
 			}

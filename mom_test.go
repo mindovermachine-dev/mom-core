@@ -245,6 +245,52 @@ func TestRemoteFolderRunsOfflineAndSyncRepairsMissingFiles(t *testing.T) {
 	}
 }
 
+func TestRemoteInventoryYAMLCanBeCachedAndRunOffline(t *testing.T) {
+	for _, both := range []bool{false, true} {
+		t.Run(map[bool]string{false: "inventory.yml", true: "both files"}[both], func(t *testing.T) {
+			location := RemoteLocation{ProviderIdentity: "forge", InventoryIdentity: "jobs", Folder: "jobs", Revision: "revision"}
+			folder := RemoteFolder{
+				"inventory.yml": {Content: []byte("inventory:\n  - id: remote\n    command: ./run\n")},
+				"run":           {Content: []byte("#!/bin/sh\nprintf new\n"), Executable: true},
+			}
+			expected := "new"
+			if both {
+				folder[inventoryFile] = RemoteFile{Content: []byte("inventory:\n  - id: remote\n    command: printf legacy\n")}
+				expected = "legacy"
+			}
+			provider := &fakeProvider{
+				locations: map[string]RemoteLocation{"@@forge/jobs": location},
+				folders:   map[string]RemoteFolder{"revision": folder},
+			}
+			dir := writeProject(t, projectFiles("inventory:\n  - \"@@forge/jobs\"\n"))
+			options := Options{ProjectDir: dir, Provider: provider}
+			if err := RefreshLock(context.Background(), options); err != nil {
+				t.Fatal(err)
+			}
+			for attempt := 0; attempt < 2; attempt++ {
+				project, err := LoadProject(context.Background(), Options{ProjectDir: dir})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result := RunTask(context.Background(), project, "remote")
+				if result.Failed() || result.Tasks[0].Stdout != expected {
+					t.Fatalf("offline task = %#v, want %q", result, expected)
+				}
+				cache, err := cachePath(dir, location)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(filepath.Join(cache, "content", "inventory.yml")); err != nil {
+					t.Fatal(err)
+				}
+				if err := Sync(context.Background(), options); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestProjectTaskOverrideUsesProjectDirectory(t *testing.T) {
 	provider := &fakeProvider{
 		locations: map[string]RemoteLocation{

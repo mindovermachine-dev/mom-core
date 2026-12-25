@@ -77,9 +77,10 @@ The resolver returns provider and inventory identities, a selected relative
 folder, and an immutable revision. The fetcher receives that exact location
 and returns the folder's regular files as slash-separated relative paths. Each
 `mom.RemoteFile` contains its bytes and whether it is executable; the folder
-must include `mom.inventory.yml` at its root. Unsafe paths and file/directory
-collisions are rejected. These types are forge-neutral; reference syntax is
-owned by the extension.
+must include `mom.inventory.yml` or `inventory.yml` at its root. If both exist,
+`mom.inventory.yml` takes precedence. Unsafe paths and file/directory collisions
+are rejected. These types are forge-neutral; reference syntax is owned by the
+extension.
 
 The core operations accept `mom.Options{ProjectDir, Provider}`:
 
