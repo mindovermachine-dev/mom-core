@@ -56,6 +56,22 @@ inventory:
     name: Build documentation
     command: npm run build
 
+  - id: go-format
+    name: Check Go formatting
+    command: test -z "$(find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 gofmt -l)"
+
+  - id: go-vet
+    name: Vet Go module
+    command: GOWORK=off go vet ./...
+
+  - id: go-build
+    name: Build Go module independently
+    command: GOWORK=off go build ./...
+
+  - id: go-regression
+    name: Run Go regression tests with coverage
+    command: bash scripts/test.sh
+
   - id: "install-markdownlint"
     name: "Install markdownlint-cli2"
     command: |
@@ -131,6 +147,10 @@ waves:
       - markdownlint
       - prettier
       - docs-build
+      - go-format
+      - go-vet
+      - go-build
+      - go-regression
 
   - id: "fix-all"
     name: "Fix anything that can be fixed automatically"

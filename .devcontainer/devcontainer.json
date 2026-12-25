@@ -1,5 +1,5 @@
 {
-  "name": "MoM takt basic",
+  "name": "MOM Core Go development",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "workspaceMount": "source=${localWorkspaceFolder}/..,target=/workspaces/mom,type=bind,consistency=cached",
   "workspaceFolder": "/workspaces/mom/${localWorkspaceFolderBasename}",
