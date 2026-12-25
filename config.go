@@ -273,8 +273,11 @@ func expandLocalPath(value string) (string, error) {
 			return "", errors.New("~user home expansion is not supported")
 		}
 		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
+		if err != nil {
 			return "", fmt.Errorf("resolve home directory: %w", err)
+		}
+		if home == "" {
+			return "", errors.New("home directory is unavailable")
 		}
 		if expanded == "~" {
 			expanded = home

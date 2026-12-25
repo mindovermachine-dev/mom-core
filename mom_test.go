@@ -105,6 +105,18 @@ func TestRejectsUnsupportedAndMissingLocalImportExpansion(t *testing.T) {
 	}
 }
 
+func TestValidatesDefinitionsThatWouldBeReplaced(t *testing.T) {
+	dir := writeProject(t, projectFiles(`inventory:
+  - id: same
+    command: ""
+  - id: same
+    command: echo valid
+`))
+	if _, err := LoadProject(context.Background(), Options{ProjectDir: dir}); err == nil {
+		t.Fatal("invalid earlier definition should fail even when replaced")
+	}
+}
+
 func TestRemoteRefreshSyncAndOfflineCache(t *testing.T) {
 	provider := &fakeProvider{
 		locations: map[string]RemoteLocation{
@@ -208,6 +220,33 @@ func TestUnsafeRemoteFolderIsRejected(t *testing.T) {
 	}
 }
 
+func TestExistingCacheDirectoryIsNotModified(t *testing.T) {
+	provider := &fakeProvider{
+		locations: map[string]RemoteLocation{
+			"@@forge/group/inventory": {
+				ProviderIdentity: "forge", InventoryIdentity: "inventory",
+				Revision: "revision",
+			},
+		},
+		content: map[string][]byte{"revision": []byte("inventory: []\n")},
+	}
+	dir := writeProject(t, projectFiles("inventory:\n  - \"@@forge/group/inventory\"\n"))
+	cacheDirPath := filepath.Join(dir, cacheDir)
+	if err := os.Mkdir(cacheDirPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDirPath, ".gitignore"), []byte("preserve\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RefreshLock(context.Background(), Options{ProjectDir: dir, Provider: provider}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(cacheDirPath, ".gitignore"))
+	if err != nil || string(got) != "preserve\n" {
+		t.Fatalf("pre-existing cache .gitignore was modified: %q, err=%v", got, err)
+	}
+}
+
 func TestGraphRejectsSharedIDsUnknownReferencesAndCycles(t *testing.T) {
 	cases := map[string]string{
 		"shared task and wave id": `waves:
@@ -233,6 +272,18 @@ func TestGraphRejectsSharedIDsUnknownReferencesAndCycles(t *testing.T) {
       - id: second
         needs: [first]
 `,
+		"self dependency": `waves:
+  - id: main
+    entries:
+      - id: task
+        needs: [task]
+`,
+		"duplicate sibling": `waves:
+  - id: main
+    entries:
+      - id: task
+      - id: task
+`,
 		"recursive wave": `waves:
   - id: first
     entries:
@@ -254,6 +305,42 @@ func TestGraphRejectsSharedIDsUnknownReferencesAndCycles(t *testing.T) {
 				t.Fatal("expected graph validation error")
 			}
 		})
+	}
+}
+
+func TestFailFastDoesNotScheduleReadyEntriesAndWaitsForRunningTasks(t *testing.T) {
+	dir := writeProject(t, map[string]string{
+		configFile: `waves:
+  - id: main
+    parallel: true
+    entries:
+      - id: fail
+      - id: running
+      - id: later
+        needs: [fail]
+`,
+		inventoryFile: `inventory:
+  - id: fail
+    command: exit 1
+  - id: running
+    command: sleep 0.05; echo finished > running
+  - id: later
+    command: echo should-not-run > later
+`,
+	})
+	project, err := LoadProject(context.Background(), Options{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := RunWaves(context.Background(), project, "main")
+	if !result.Failed() || len(result.Tasks) != 2 {
+		t.Fatalf("fail-fast wave did not stop pending scheduling: %#v", result)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "running")); err != nil {
+		t.Fatalf("already-running task did not finish: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "later")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("dependent task ran after fail-fast failure: %v", err)
 	}
 }
 

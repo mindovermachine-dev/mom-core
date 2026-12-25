@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -252,6 +253,13 @@ func parseImportedContent(content []byte, reference string) ([]Task, error) {
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("remote import %q has invalid content: %w", reference, err)
 	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return nil, fmt.Errorf("remote import %q has multiple YAML documents", reference)
+		}
+		return nil, fmt.Errorf("remote import %q has invalid content: %w", reference, err)
+	}
 	tasks := make([]Task, 0, len(doc.Inventory))
 	for i := range doc.Inventory {
 		node := &doc.Inventory[i]
@@ -340,6 +348,24 @@ func readCache(dir string, location RemoteLocation) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	cacheRoot := filepath.Join(dir, cacheDir)
+	importsDir := filepath.Join(cacheRoot, "imports")
+	for _, directory := range []string{cacheRoot, importsDir} {
+		info, err := os.Lstat(directory)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("cache path %q must be a real directory", directory)
+		}
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("cache entry %q is not a regular file", path)
+	}
 	return os.ReadFile(path)
 }
 
@@ -405,6 +431,8 @@ func ensureCacheDir(path string) (bool, error) {
 		return false, err
 	}
 	if err := os.WriteFile(filepath.Join(path, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+		_ = os.Remove(filepath.Join(path, ".gitignore"))
+		_ = os.Remove(path)
 		return true, err
 	}
 	return true, nil
