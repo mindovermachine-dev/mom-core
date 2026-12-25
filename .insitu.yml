@@ -1,0 +1,141 @@
+# .insitu.yml - minimal TakT-ready setup
+
+defaults:
+  die-on-error: true
+  timeout: 5m
+  verbose: false
+
+inventory:
+  - id: gh-auth
+    name: GitHub Authentication
+    command: gh auth status
+
+  - id: install-gh-insitu
+    name: Install gh-insitu
+    command: gh insitu --help >/dev/null 2>&1 || gh extension install devx-cafe/gh-insitu --pin 0.10.0
+
+  - id: install-gh-tt
+    name: Install gh-tt
+    command: gh tt --help >/dev/null 2>&1 || gh extension install devx-cafe/gh-tt
+
+  - id: install-takt-shortcuts
+    name: Install TakT shortcuts
+    command: |
+      gh alias set workon '!gh tt workon "$@"' --clobber
+      gh alias set wrapup '!gh tt wrapup "$@"' --clobber
+      gh alias set deliver '!gh tt deliver "$@"' --clobber
+      gh alias set semver '!gh tt semver "$@"' --clobber
+
+  - id: safe-repo
+    name: Mark repository as safe for git operations
+    command: git config --global --add safe.directory "$(pwd)"
+
+  - id: repo-gitconfig
+    name: Use repo-root .gitconfig for consistent git settings
+    command: |
+      git config --local --get include.path | grep -e ../.gitconfig >/dev/null 2>&1 || \
+      git config --local --add include.path ../.gitconfig
+
+  - id: cspell
+    name: Run cspell
+    command: cspell
+
+  - id: markdownlint
+    name: Run markdownlint
+    command: markdownlint-cli2
+
+  - id: prettier
+    name: Run prettier
+    command: prettier --check .
+
+  - id: install-project-dependencies
+    name: Install project dependencies
+    command: npm ci
+
+  - id: docs-build
+    name: Build documentation
+    command: npm run build
+
+  - id: "install-markdownlint"
+    name: "Install markdownlint-cli2"
+    command: |
+      command -v markdownlint-cli2
+      if [ $? -ne 0 ]; then
+        npm install -g markdownlint-cli2
+      fi
+
+  - id: "install-prettier"
+    name: "Install prettier"
+    command: |
+      command -v prettier
+      if [ $? -ne 0 ]; then
+        npm install -g prettier
+      fi
+
+  - id: "gpg-auth"
+    name: "Configure GPG signing"
+    command: ".devcontainer/gpg-container.sh"
+
+  - id: "install-cspell"
+    name: "Install cspell"
+    command: |
+      command -v cspell
+      if [ $? -ne 0 ]; then
+        npm install -g cspell @cspell/dict-da-dk
+      fi
+
+  - id: "fix-markdown"
+    name: "Fix all fixable markdown issues"
+    command: |
+      markdownlint-cli2 --fix
+
+  - id: "fix-prettier"
+    name: "Fix all fixable prettier issues"
+    command: |
+      prettier --write .
+
+waves:
+  - id: post-create
+    name: Dev Container Post Create
+    parallel: false
+    checks:
+      - gh-auth
+      - install-gh-insitu
+      - install-gh-tt
+      - install-takt-shortcuts
+      - safe-repo
+      - repo-gitconfig
+      - install-markdownlint
+      - install-prettier
+      - install-cspell
+      - gpg-auth
+      - install-project-dependencies
+
+  - id: "prep-runner"
+    name: "Run to prepare GitHub runner"
+    parallel: false
+    checks:
+      - gh-auth
+      - install-gh-insitu
+      - repo-gitconfig
+      - install-markdownlint
+      - install-prettier
+      - install-cspell
+      - install-project-dependencies
+
+  - id: trunk-worthy
+    name: Minimum quality checks before commit
+    parallel: true
+    checks:
+      - cspell
+      - markdownlint
+      - prettier
+      - docs-build
+
+  - id: "fix-all"
+    name: "Fix anything that can be fixed automatically"
+    parallel: false
+    checks:
+      - "fix-markdown"
+      - "fix-prettier"
+      - "cspell"

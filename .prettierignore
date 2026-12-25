@@ -1,0 +1,6 @@
+tmp/**
+.issues/**
+node_modules/**
+dist/**
+.astro/**
+.agents/skills/**

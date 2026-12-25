@@ -1,0 +1,12 @@
+{
+  "name": "mom-core-docs",
+  "private": true,
+  "scripts": {
+    "dev": "remote-astro-theme dev",
+    "build": "remote-astro-theme build",
+    "preview": "remote-astro-theme preview"
+  },
+  "devDependencies": {
+    "@mindovermachine-dev/remote-astro-theme": "0.1.0"
+  }
+}

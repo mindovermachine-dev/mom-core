@@ -1,0 +1,40 @@
+{
+  "name": "MoM takt basic",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "workspaceMount": "source=${localWorkspaceFolder}/..,target=/workspaces/mom,type=bind,consistency=cached",
+  "workspaceFolder": "/workspaces/mom/${localWorkspaceFolderBasename}",
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/go:1.4.1": {
+      "version": "1.24"
+    },
+    "ghcr.io/devcontainers/features/python": {
+      "version": "3.14"
+    },
+    "ghcr.io/devcontainers/features/node:2.1.2": {
+      "version": "24"
+    }
+  },
+  "postCreateCommand": "bash scripts/bootstrap.sh && gh insitu run post-create",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "github.copilot",
+        "DavidAnson.vscode-markdownlint",
+        "streetsidesoftware.code-spell-checker",
+        "streetsidesoftware.code-spell-checker-danish",
+        "mhutchie.git-graph"
+      ]
+    }
+  },
+  "mounts": [
+    "source=${localEnv:HOME},target=/localhome,type=bind,consistency=cached"
+  ],
+  "remoteEnv": {
+    "GH_TOKEN": "${localEnv:GH_TOKEN}",
+    "GPG_PRIVATE_KEY": "${localEnv:GPG_PRIVATE_KEY}",
+    "GPG_KEY_ID": "${localEnv:GPG_KEY_ID}",
+    "GPG_PASSPHRASE": "${localEnv:GPG_PASSPHRASE}"
+  }
+}

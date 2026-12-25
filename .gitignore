@@ -1,0 +1,22 @@
+# Node
+**/node_modules/
+
+# logs
+**/logs/
+
+# macOS
+.DS_Store
+
+# takt
+.tt_cache
+version.txt
+
+# General
+/tmp
+/temp
+
+# Documentation and Go workspace artifacts
+/dist/
+/.astro/
+/go.work
+/go.work.sum
