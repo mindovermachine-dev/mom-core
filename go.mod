@@ -1,4 +1,4 @@
-module github.com/mindovermachine-dev/mom-core
+module github.com/mindovermachine-dev/insitu-core
 
 go 1.24
 

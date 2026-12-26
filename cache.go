@@ -1,4 +1,4 @@
-package mom
+package insitu
 
 import (
 	"bytes"
@@ -234,7 +234,7 @@ func writeCache(dir string, location RemoteLocation, folder RemoteFolder) (strin
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	staging, err := os.MkdirTemp(imports, ".mom-folder-*")
+	staging, err := os.MkdirTemp(imports, ".insitu-folder-*")
 	if err != nil {
 		return "", err
 	}

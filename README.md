@@ -1,4 +1,4 @@
-# MOM Core
+# InSitu Core
 
 Forge-independent Go library for configuration, inventory, and task execution.
 See the [core API and project format](docs/content/overview/core-api.md).

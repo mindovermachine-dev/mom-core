@@ -1,4 +1,4 @@
-package mom
+package insitu
 
 import (
 	"context"
@@ -58,6 +58,28 @@ func projectFiles(inventory string) map[string]string {
 	return map[string]string{
 		configFile:    "defaults: {}\nwaves: []\n",
 		inventoryFile: inventory,
+	}
+}
+
+func TestInSituControlFiles(t *testing.T) {
+	dir := writeProject(t, map[string]string{
+		"insitu.yml":           "waves: []\n",
+		"insitu.inventory.yml": "inventory:\n  - \"@@forge/jobs\"\n",
+	})
+	location := RemoteLocation{ProviderIdentity: "forge", InventoryIdentity: "jobs", Revision: "revision"}
+	provider := &fakeProvider{
+		locations: map[string]RemoteLocation{"@@forge/jobs": location},
+		folders: map[string]RemoteFolder{
+			"revision": {"insitu.inventory.yml": {Content: []byte("inventory: []\n")}},
+		},
+	}
+	if err := RefreshLock(context.Background(), Options{ProjectDir: dir, Provider: provider}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"insitu.inventory.lock", ".insitu.cache"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("expected %s: %v", name, err)
+		}
 	}
 }
 
@@ -255,8 +277,8 @@ func TestRemoteInventoryYAMLCanBeCachedAndRunOffline(t *testing.T) {
 			}
 			expected := "new"
 			if both {
-				folder[inventoryFile] = RemoteFile{Content: []byte("inventory:\n  - id: remote\n    command: printf legacy\n")}
-				expected = "legacy"
+				folder["insitu.inventory.yml"] = RemoteFile{Content: []byte("inventory:\n  - id: remote\n    command: printf preferred\n")}
+				expected = "preferred"
 			}
 			provider := &fakeProvider{
 				locations: map[string]RemoteLocation{"@@forge/jobs": location},

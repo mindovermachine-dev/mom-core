@@ -1,6 +1,6 @@
 //go:build !unix
 
-package mom
+package insitu
 
 import "os/exec"
 

@@ -1,9 +1,12 @@
 ---
 title: Installation
-description: MOM Core installation status.
+description: Install the InSitu Core Go module.
 sidebar:
   order: 1
 ---
 
-MOM Core has not been released. Module installation instructions will be added
-when the first version is available.
+InSitu Core requires Go 1.24 or newer. Add the prerelease to a Go module:
+
+```sh
+go get github.com/mindovermachine-dev/insitu-core@v0.1.0-alpha4
+```

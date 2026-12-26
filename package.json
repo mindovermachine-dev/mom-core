@@ -1,5 +1,5 @@
 {
-  "name": "mom-core-docs",
+  "name": "insitu-core-docs",
   "private": true,
   "scripts": {
     "dev": "remote-astro-theme dev",

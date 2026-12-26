@@ -1,4 +1,4 @@
-package mom
+package insitu
 
 import (
 	"context"
@@ -21,14 +21,14 @@ type Lock struct {
 	Imports []LockEntry `yaml:"imports" json:"imports"`
 }
 
-// LockEntry is one ordered remote import in mom.inventory.lock.
+// LockEntry is one ordered remote import in insitu.inventory.lock.
 type LockEntry struct {
 	Requested string         `yaml:"requested" json:"requested"`
 	Location  RemoteLocation `yaml:"location" json:"location"`
 }
 
 // RefreshLock resolves every remote reference, validates and caches its
-// inventory, and atomically writes mom.inventory.lock after all imports pass.
+// inventory, and atomically writes insitu.inventory.lock after all imports pass.
 func RefreshLock(ctx context.Context, options Options) error {
 	projectDir, err := projectDirectory(options)
 	if err != nil {
@@ -360,7 +360,7 @@ func ensureCacheDir(path string) (bool, error) {
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), ".mom-tmp-*")
+	temp, err := os.CreateTemp(filepath.Dir(path), ".insitu-tmp-*")
 	if err != nil {
 		return err
 	}

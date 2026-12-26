@@ -1,6 +1,6 @@
-// Package mom provides forge-independent project inventory, lock, cache, and
+// Package insitu provides forge-independent project inventory, lock, cache, and
 // task execution APIs.
-package mom
+package insitu
 
 import (
 	"bytes"
@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	configFile    = "mom.yml"
-	inventoryFile = "mom.inventory.yml"
-	lockFile      = "mom.inventory.lock"
-	cacheDir      = ".mom.cache"
+	configFile    = "insitu.yml"
+	inventoryFile = "insitu.inventory.yml"
+	lockFile      = "insitu.inventory.lock"
+	cacheDir      = ".insitu.cache"
 )
 
 // Duration accepts Go duration strings such as "5m" and "30s" in YAML.
@@ -74,7 +74,7 @@ type Wave struct {
 	Settings `yaml:",inline" json:",inline"`
 }
 
-// Config contains project defaults and named waves from mom.yml.
+// Config contains project defaults and named waves from insitu.yml.
 type Config struct {
 	Defaults Settings `yaml:"defaults,omitempty" json:"defaults,omitempty"`
 	Waves    []Wave   `yaml:"waves,omitempty" json:"waves,omitempty"`
@@ -101,8 +101,8 @@ type RemoteFile struct {
 }
 
 // RemoteFolder maps slash-separated relative paths to regular files. It must
-// include mom.inventory.yml or inventory.yml at its root. If both are present,
-// mom.inventory.yml takes precedence.
+// include insitu.inventory.yml or inventory.yml at its root. If both are present,
+// insitu.inventory.yml takes precedence.
 type RemoteFolder map[string]RemoteFile
 
 // RemoteFetcher retrieves an entire inventory folder from an immutable location.

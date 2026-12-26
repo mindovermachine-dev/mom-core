@@ -5,16 +5,16 @@ sidebar:
   order: 2
 ---
 
-MOM Core is a Go module for loading and running project tasks. It has no
+InSitu Core is a Go module for loading and running project tasks. It has no
 GitHub-specific types or built-in forge adapter; an extension provides remote
 reference resolution and immutable inventory retrieval.
 
 ## Project files
 
 The process working directory is not changed. Pass the project directory to
-`mom.Options`; it must contain `mom.yml` and `mom.inventory.yml`.
+`insitu.Options`; it must contain `insitu.yml` and `insitu.inventory.yml`.
 
-`mom.yml` defines defaults and waves:
+`insitu.yml` defines defaults and waves:
 
 ```yaml
 defaults:
@@ -37,7 +37,7 @@ stop-on-error, and a five-minute per-task timeout. Wave timeouts are inherited
 task timeouts, not deadlines for the entire wave. Entries can override
 `timeout`, `die-on-error`, and nested-wave `parallel`.
 
-`mom.inventory.yml` lists imported task files and project task definitions:
+`insitu.inventory.yml` lists imported task files and project task definitions:
 
 ```yaml
 inventory:
@@ -49,7 +49,7 @@ inventory:
     timeout: 2m
 ```
 
-Local `@` paths are relative to `mom.inventory.yml` unless absolute. `~/` and
+Local `@` paths are relative to `insitu.inventory.yml` unless absolute. `~/` and
 `${NAME}` are expanded. Missing variables, unsupported shell expansion, and
 invalid files are errors. Imported files contain only an `inventory` sequence
 of task definitions; they cannot import other files or define defaults or
@@ -63,49 +63,49 @@ configuration or refreshing imports.
 
 ## Public Go API
 
-An extension implements `mom.RemoteProvider`, which combines the small
-`mom.RemoteResolver` and `mom.RemoteFetcher` interfaces:
+An extension implements `insitu.RemoteProvider`, which combines the small
+`insitu.RemoteResolver` and `insitu.RemoteFetcher` interfaces:
 
 ```go
 type RemoteProvider interface {
-    ResolveRemote(context.Context, string) (mom.RemoteLocation, error)
-    FetchRemote(context.Context, mom.RemoteLocation) (mom.RemoteFolder, error)
+    ResolveRemote(context.Context, string) (insitu.RemoteLocation, error)
+    FetchRemote(context.Context, insitu.RemoteLocation) (insitu.RemoteFolder, error)
 }
 ```
 
 The resolver returns provider and inventory identities, a selected relative
 folder, and an immutable revision. The fetcher receives that exact location
 and returns the folder's regular files as slash-separated relative paths. Each
-`mom.RemoteFile` contains its bytes and whether it is executable; the folder
-must include `mom.inventory.yml` or `inventory.yml` at its root. If both exist,
-`mom.inventory.yml` takes precedence. Unsafe paths and file/directory collisions
+`insitu.RemoteFile` contains its bytes and whether it is executable; the folder
+must include `insitu.inventory.yml` or `inventory.yml` at its root. If both exist,
+`insitu.inventory.yml` takes precedence. Unsafe paths and file/directory collisions
 are rejected. These types are forge-neutral; reference syntax is owned by the
 extension.
 
-The core operations accept `mom.Options{ProjectDir, Provider}`:
+The core operations accept `insitu.Options{ProjectDir, Provider}`:
 
-- `mom.RefreshLock(ctx, options)` resolves every remote reference again,
+- `insitu.RefreshLock(ctx, options)` resolves every remote reference again,
   validates and caches content, then atomically writes
-  `mom.inventory.lock`.
-- `mom.Sync(ctx, options)` verifies references against the existing lock and
+  `insitu.inventory.lock`.
+- `insitu.Sync(ctx, options)` verifies references against the existing lock and
   fetches only cache entries that are missing. It never updates the lock.
-- `mom.LoadProject(ctx, options)` loads and validates the inventory and graph.
+- `insitu.LoadProject(ctx, options)` loads and validates the inventory and graph.
   It uses cached locked content offline, or fetches a missing locked entry
   without resolving a newer revision.
-- `mom.RunWaves(ctx, project, names...)` runs the named waves in argument
-  order. `mom.RunTask(ctx, project, id)` runs a task independently.
+- `insitu.RunWaves(ctx, project, names...)` runs the named waves in argument
+  order. `insitu.RunTask(ctx, project, id)` runs a task independently.
 
-Execution returns `mom.ExecutionResult`, including each command, exit code,
+Execution returns `insitu.ExecutionResult`, including each command, exit code,
 output, duration, and all observed failures. Continued execution after an
 allowed failure does not turn the overall result into success.
 
 ## Lock and cache
 
-Projects with remote references require `mom.inventory.lock`. Each entry
+Projects with remote references require `insitu.inventory.lock`. Each entry
 records the requested reference and its provider identity, inventory identity,
 selected folder, and immutable revision. Refresh leaves an existing lock
 untouched unless every remote import validates. Complete inventory folders are
-stored by identity and revision in `.mom.cache/`. Sync can restore missing
+stored by identity and revision in `.insitu.cache/`. Sync can restore missing
 files from the locked revision. Single-file caches from earlier versions are
 not reused; run sync or refresh with a folder-capable provider to populate the
 new cache. On first creation, the cache contains a `.gitignore` with `*`; an
@@ -132,11 +132,11 @@ both checkouts, for example:
 
 ```sh
 cd /workspaces/mom
-go work init ./mom-core ./gh-mom
+go work init ./insitu-core ./gh-insitu
 ```
 
 Keep the `go.work` outside this repository; no sibling checkout is needed to
-build or test MOM Core.
+build or test InSitu Core.
 
 For the complete repository checks, run `bash scripts/bootstrap.sh` in a
 prepared environment and then `gh insitu run trunk-worthy`. Bootstrap uses the
